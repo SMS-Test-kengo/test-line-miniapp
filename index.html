@@ -1,13 +1,20 @@
 <!doctype html>
-<html lang="ja">
+<html lang="ja" class="user-app">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#06C755">
-  <title>ミニアプリ</title>
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f3f5f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1113" media="(prefers-color-scheme: dark)">
+  <!-- LINEの画面上部のヘッダーにはこのタイトルが表示されます（shared/settings.js の appName と揃える） -->
+  <title>ファンクラブ ミニアプリ</title>
+  <script>
+    // LINEアプリ内で開いたときは、LINEのヘッダーと二重にならないよう自前のヘッダーを隠す（表示のちらつきを防ぐため最初に判定）
+    if (/\bLine\//i.test(navigator.userAgent)) document.documentElement.classList.add('in-client');
+  </script>
   <link rel="preconnect" href="https://static.line-scdn.net">
   <link rel="preconnect" href="https://hdxai43ioeltpkbddzujgbomea0fypoi.lambda-url.ap-northeast-1.on.aws">
-  <link rel="stylesheet" href="css/style.css?v=20261019">
+  <link rel="stylesheet" href="css/style.css?v=20261215">
 </head>
 <body>
   <header class="app-header">
@@ -77,8 +84,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <!-- ?v= はファイル更新時に数字を変える（スマホに残った古いファイルと混ざらないようにするため） -->
   <script src="js/config.js?v=20261019"></script>
-  <script src="js/ui.js?v=20261019"></script>
+  <script src="js/ui.js?v=20261215"></script>
   <script src="js/api.js?v=20261019"></script>
-  <script src="js/app.js?v=20261019"></script>
+  <script src="js/app.js?v=20261215"></script>
 </body>
 </html>
