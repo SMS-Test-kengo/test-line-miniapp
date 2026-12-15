@@ -6,7 +6,7 @@
  *   （ラリーの code は QR コードの合言葉なので、本番用の値は GAS 側にだけ書き、公開サイトには置かないでください）
  */
 var APP_SETTINGS = {
-  appName: 'ファンクラブ ミニアプリ',
+  appName: '[プロト]LINEミニアプリ',
 
   // デジタル会員証 / スタンプカード
   stampCard: {
