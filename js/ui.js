@@ -66,6 +66,72 @@ var UI = (function () {
       correctLevel: QRCode.CorrectLevel.M });
   }
 
+  // ---------------- 下から出る確認シート（ブラウザ標準の confirm / prompt の代わり） ----------------
+  // 標準のダイアログは「〇〇.github.io の内容」のようにURLが表示され、Webページらしく見えるため使わない
+
+  var sheetOpen = null;
+
+  /**
+   * opts: { title, message, ok, cancel, danger, input: { placeholder, inputmode } }
+   * 確認なら true / false、入力ありなら入力文字列 / null で解決する
+   */
+  function sheet(opts) {
+    if (sheetOpen) sheetOpen(false);
+    return new Promise(function (resolve) {
+      var lastFocus = document.activeElement;
+      var wrap = document.createElement('div');
+      wrap.className = 'sheet-wrap';
+      wrap.innerHTML =
+        '<div class="sheet-backdrop" data-sheet="cancel"></div>' +
+        '<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">' +
+          '<div class="sheet-grip" aria-hidden="true"></div>' +
+          '<h2 id="sheet-title">' + esc(opts.title) + '</h2>' +
+          (opts.message ? '<p>' + esc(opts.message).replace(/\n/g, '<br>') + '</p>' : '') +
+          (opts.input ? '<input class="sheet-input" type="text" placeholder="' + esc(opts.input.placeholder || '') + '"' +
+            (opts.input.inputmode ? ' inputmode="' + esc(opts.input.inputmode) + '"' : '') + ' autocomplete="off">' : '') +
+          '<div class="sheet-actions">' +
+            '<button type="button" class="btn block ' + (opts.danger ? 'danger' : 'primary') + '" data-sheet="ok">' + esc(opts.ok || 'OK') + '</button>' +
+            '<button type="button" class="btn block ghost" data-sheet="cancel">' + esc(opts.cancel || 'キャンセル') + '</button>' +
+          '</div>' +
+        '</div>';
+      document.body.appendChild(wrap);
+      document.documentElement.classList.add('sheet-lock');
+      var input = wrap.querySelector('.sheet-input');
+
+      function close(ok) {
+        if (sheetOpen !== close) return;
+        sheetOpen = null;
+        document.removeEventListener('keydown', onKey);
+        wrap.classList.remove('show');
+        document.documentElement.classList.remove('sheet-lock');
+        var done = function () { wrap.remove(); };
+        wrap.addEventListener('transitionend', done, { once: true });
+        setTimeout(done, 400); // アニメーションが無効な環境でも必ず消す
+        if (lastFocus && lastFocus.focus) lastFocus.focus({ preventScroll: true });
+        if (input) resolve(ok ? input.value.trim() || null : null);
+        else resolve(!!ok);
+      }
+      function onKey(e) {
+        if (e.key === 'Escape') close(false);
+        else if (e.key === 'Enter' && input && document.activeElement === input) close(true);
+      }
+      sheetOpen = close;
+      wrap.addEventListener('click', function (e) {
+        var t = e.target.closest('[data-sheet]');
+        if (t) close(t.dataset.sheet === 'ok');
+      });
+      document.addEventListener('keydown', onKey);
+      // 次のフレームで表示クラスを付けて、下からせり上がるアニメーションにする
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          wrap.classList.add('show');
+          // 取り消しなどの操作では、誤って決定しないよう「やめる」側に焦点を置く
+          (input || wrap.querySelector(opts.danger ? '.sheet-actions [data-sheet="cancel"]' : '[data-sheet="ok"]')).focus({ preventScroll: true });
+        });
+      });
+    });
+  }
+
   return { esc: esc, toast: toast, busy: busy, formatMemberNo: formatMemberNo, formatTime: formatTime,
-    resultsHtml: resultsHtml, qr: qr };
+    resultsHtml: resultsHtml, qr: qr, sheet: sheet };
 })();

@@ -72,9 +72,21 @@
     $('.tabbar').hidden = true;
   }
 
-  function switchTab(tab) {
+  // タブごとのスクロール位置（アプリのように、タブを戻ったときに元の位置を表示する）
+  var tabScroll = {};
+
+  /**
+   * タブを切り替える。
+   * opts.history: 'push'（タブをタップしたとき。戻る操作で前のタブに戻れる）／ 'replace'（起動時など）／ なし（戻る操作で来たとき）
+   */
+  function switchTab(tab, opts) {
+    opts = opts || {};
     if (TAB_ALIASES[tab]) tab = TAB_ALIASES[tab];
     if (TABS.indexOf(tab) < 0) tab = 'card';
+    var prev = app.tab;
+    var section = document.getElementById('tab-' + tab);
+    var changed = prev !== tab || !section || section.hidden;
+    if (prev && changed) tabScroll[prev] = window.scrollY;
     app.tab = tab;
     document.querySelectorAll('.tab').forEach(function (s) { s.hidden = s.dataset.tab !== tab; });
     document.querySelectorAll('.tabbar button').forEach(function (b) {
@@ -83,8 +95,44 @@
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
     try { sessionStorage.setItem('tab', tab); } catch (e) { /* ignore */ }
-    window.scrollTo(0, 0);
+
+    if (opts.history) {
+      var params = new URLSearchParams(location.search);
+      params.set('tab', tab);
+      var url = location.pathname + '?' + params + location.hash;
+      if (opts.history === 'push' && changed) history.pushState({ tab: tab }, '', url);
+      else history.replaceState({ tab: tab }, '', url);
+    }
+
+    if (changed) {
+      window.scrollTo(0, tabScroll[tab] || 0);
+      if (opts.animate && section) {
+        // 右のタブへ移るときは右から、左のタブへ戻るときは左から、軽くスライドして表示する
+        var dir = TABS.indexOf(tab) >= TABS.indexOf(prev) ? 'from-right' : 'from-left';
+        section.classList.remove('tab-enter', 'from-right', 'from-left');
+        void section.offsetWidth; // アニメーションを最初から再生させる
+        section.classList.add('tab-enter', dir);
+      }
+    }
   }
+
+  // 表示中のタブをもう一度タップしたら、アプリと同じように一番上までスクロールする
+  function scrollTopSmooth() {
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+  }
+
+  document.addEventListener('animationend', function (ev) {
+    if (ev.target.classList && ev.target.classList.contains('tab-enter')) {
+      ev.target.classList.remove('tab-enter', 'from-right', 'from-left');
+    }
+  });
+
+  // 戻る操作（Android の戻るボタンなど）で前のタブに戻る
+  window.addEventListener('popstate', function (ev) {
+    var tab = (ev.state && ev.state.tab) || new URLSearchParams(location.search).get('tab');
+    if (tab && app.config) { switchTab(tab, { animate: true }); poll(); }
+  });
 
   function renderAll() {
     renderCard();
@@ -216,7 +264,13 @@
         return;
       }
     } else {
-      text = window.prompt('この環境ではカメラで読み取れません。\nQRコードの文字列を入力してください');
+      text = await UI.sheet({
+        title: 'QRコードの文字列を入力',
+        message: 'この環境ではカメラで読み取れません。\nQRコードの下に書かれた文字列を入力してください。',
+        input: { placeholder: 'QRコードの文字列' },
+        ok: '送信する',
+        cancel: 'やめる'
+      });
     }
     if (text) await rallyCheckinHere(extractRallyCode(text));
   }
@@ -495,9 +549,20 @@
 
   // ---------------- イベント ----------------
 
+  /** 取り消し系の操作の確認（下から出るシート）。「はい」なら action を実行する */
+  async function confirmThen(opts, action, payload) {
+    var ok = await UI.sheet({ title: opts.title, message: opts.message, ok: opts.ok, cancel: opts.cancel, danger: true });
+    if (ok) run(action, payload);
+  }
+
   document.addEventListener('click', function (ev) {
     var tabBtn = ev.target.closest('.tabbar button');
-    if (tabBtn) { switchTab(tabBtn.dataset.tab); poll(); return; }
+    if (tabBtn) {
+      if (tabBtn.dataset.tab === app.tab) { scrollTopSmooth(); return; }
+      switchTab(tabBtn.dataset.tab, { history: 'push', animate: true });
+      poll();
+      return;
+    }
     var el = ev.target.closest('[data-act]');
     if (!el) return;
     switch (el.dataset.act) {
@@ -510,13 +575,16 @@
       case 'toggle-survey': toggleSurvey(el.dataset.id); break;
       case 'take-ticket': run('takeTicket'); break;
       case 'cancel-ticket':
-        if (confirm('整理券をキャンセルしますか？')) run('cancelTicket');
+        confirmThen({ title: '整理券をキャンセルしますか？', message: 'キャンセルすると、今の番号は使えなくなります。',
+          ok: '整理券をキャンセル', cancel: 'キャンセルしない' }, 'cancelTicket');
         break;
       case 'cancel-reservation':
-        if (confirm('予約をキャンセルしますか？')) run('cancelReservation', { id: el.dataset.id });
+        confirmThen({ title: '予約をキャンセルしますか？', message: 'キャンセルした枠は、ほかの方が予約できるようになります。',
+          ok: '予約をキャンセル', cancel: 'キャンセルしない' }, 'cancelReservation', { id: el.dataset.id });
         break;
       case 'unlink':
-        if (confirm('連携を解除しますか？')) run('unlinkExternal');
+        confirmThen({ title: '連携を解除しますか？', message: 'もう一度連携するときは、番号の入力からやり直しになります。',
+          ok: '連携を解除する', cancel: '解除しない' }, 'unlinkExternal');
         break;
       case 'perm-continue': location.reload(); break;
       case 'perm-retry':
@@ -555,7 +623,7 @@
     var params = new URLSearchParams(location.search);
     var saved = null;
     try { saved = sessionStorage.getItem('tab'); } catch (e) { /* ignore */ }
-    switchTab(params.get('tab') || saved || 'card');
+    switchTab(params.get('tab') || saved || 'card', { history: 'replace' });
   }
 
   /** ?debug=1 のとき、ページ表示開始からの経過時間（ミリ秒）を画面右上に出す */
@@ -637,6 +705,8 @@
     try {
       var profile = await Auth.init();
       if (!profile) return; // LINE ログイン画面へ移動中
+      // LINEアプリ内かどうかを LIFF の判定で確定する（index.html では端末の情報から仮に判定している）
+      document.documentElement.classList.toggle('in-client', Auth.inClient());
       if (!(await ensurePermissions())) {
         document.addEventListener('visibilitychange', checkPermissionsAfterReturn);
         return; // LINE の許可画面の結果を待つ
@@ -679,7 +749,7 @@
       if (rally) {
         params.delete('rally');
         history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : ''));
-        switchTab('rally');
+        switchTab('rally', { history: 'replace' });
         UI.busy(false);
         await rallyCheckinHere(rally);
         UI.busy(true);
