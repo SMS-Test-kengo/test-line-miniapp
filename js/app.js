@@ -143,6 +143,54 @@
     renderLink();
   }
 
+  // ---------------- 画面の明るさ（自動／ライト／ダーク） ----------------
+  // LINEアプリ内（特に iOS）では端末のダークモードがページに伝わらないことがあるため、アプリ内でも選べるようにする。
+  // 起動直後の判定は index.html の先頭で行い（ちらつき防止）、ここでは切り替えと端末設定の変化への追従を行う。
+
+  var Theme = (function () {
+    var KEY = 'miniapp_theme';
+    var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    function get() {
+      var t = null;
+      try { t = localStorage.getItem(KEY); } catch (e) {}
+      return t === 'light' || t === 'dark' ? t : 'auto';
+    }
+    function apply(fade) {
+      var t = get();
+      var dark = t === 'dark' || (t === 'auto' && !!(mq && mq.matches));
+      var root = document.documentElement;
+      if (fade) {
+        root.classList.add('theme-fade');
+        setTimeout(function () { root.classList.remove('theme-fade'); }, 400);
+      }
+      root.classList.toggle('theme-dark', dark);
+      var meta = document.getElementById('theme-color');
+      if (meta) meta.content = dark ? '#0f1113' : '#f3f5f7';
+    }
+    function set(t) {
+      try {
+        if (t === 'auto') localStorage.removeItem(KEY); else localStorage.setItem(KEY, t);
+      } catch (e) {}
+      apply(true);
+    }
+    // 端末の設定が変わったら「自動」のときだけ追従（古い iOS Safari は addListener のみ対応）
+    if (mq) {
+      var onChange = function () { if (get() === 'auto') apply(true); };
+      if (mq.addEventListener) mq.addEventListener('change', onChange); else if (mq.addListener) mq.addListener(onChange);
+    }
+    return { get: get, set: set, apply: apply };
+  })();
+
+  function themeSwitchHtml() {
+    var cur = Theme.get();
+    var opts = [['auto', '自動'], ['light', 'ライト'], ['dark', 'ダーク']];
+    return '<div class="theme-switch"><h2>画面の明るさ</h2><div class="seg" role="group" aria-label="画面の明るさ">' +
+      opts.map(function (o) {
+        return '<button type="button" data-act="theme" data-theme="' + o[0] + '" aria-pressed="' + (cur === o[0]) + '">' + o[1] + '</button>';
+      }).join('') +
+      '</div></div>';
+  }
+
   // ---------------- 会員証 / スタンプカード ----------------
 
   function renderCard() {
@@ -177,7 +225,7 @@
         (m.rewardsAvailable > 0
           ? '<div class="reward-box"><b>特典が ' + m.rewardsAvailable + ' 回分あります</b><small>' + esc(sc.rewardNote) + '</small></div>'
           : '') +
-      '</div>' + share;
+      '</div>' + share + themeSwitchHtml();
 
     UI.qr($('#member-qr'), m.memberNo, 112);
   }
@@ -568,6 +616,12 @@
     switch (el.dataset.act) {
       case 'reload': location.reload(); break;
       case 'share': share(); break;
+      case 'theme':
+        Theme.set(el.dataset.theme);
+        Array.prototype.forEach.call(document.querySelectorAll('.theme-switch [data-theme]'), function (b) {
+          b.setAttribute('aria-pressed', String(b.dataset.theme === el.dataset.theme));
+        });
+        break;
       case 'scan-rally': scanRally(); break;
       case 'demo-rally':
         rallyCheckinHere(el.dataset.code, { lat: Number(el.dataset.lat), lng: Number(el.dataset.lng), accuracy: 10 });
