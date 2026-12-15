@@ -466,51 +466,70 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
   .user-app .tabbar button svg, .user-app .btn { transition: none; }
 }
 
-/* ---------- ダークモード（端末の設定に合わせる） ---------- */
-.user-app { color-scheme: light dark; }
-@media (prefers-color-scheme: dark) {
-  html.user-app {
-    --green: #06C755;
-    --green-dark: #34d77a;
-    --green-soft: #133523;
-    --text: #e8eaed;
-    --muted: #9aa3ad;
-    --line: #2e3238;
-    --bg: #0f1113;
-    --card: #1b1e22;
-    --danger: #ff6369;
-  }
-  .user-app input[type="text"], .user-app input:not([type]), .user-app input[type="password"],
-  .user-app select, .user-app textarea { background: #15181b; }
-  .user-app .panel { box-shadow: none; }
-  .user-app .member-card { box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
-  .user-app .tabbar { background: rgba(27, 30, 34, .86); }
-  .user-app .tabbar button { color: #6f7882; }
-  .user-app .tabbar button.active { color: var(--green-dark); }
-  .user-app .mock-banner { background: #33270d; color: #f5c66b; border-bottom-color: #4a3a14; }
-  .user-app .stamp, .user-app .cp-mark { border-color: #3d434a; color: #5f6872; }
-  .user-app .reward-box { background: #33270d; color: #f5c66b; }
-  .user-app .complete { background: linear-gradient(135deg, #3a2a0a, #4a3510); }
-  .user-app .complete h2 { color: #f5c66b; }
-  .user-app .demo-box { background: #2a2410; border-color: #6b5a24; color: #e8cf7a; }
-  .user-app .req { background: #3d1a1c; }
-  .user-app .ticket.called { background: #3a2a0a; }
-  .user-app .ticket.called .ticket-no b { color: #ffb648; }
-  .user-app .ticket.called .ticket-status { color: #f5c66b; }
-  .user-app .steps-bar li.current { color: #ffb648; }
-  .user-app .steps-bar li.current i { background: #33270d; color: #ffb648; }
-  .user-app .reserve-status.is-wait { background: #33270d; }
-  .user-app .reserve-status.is-wait b { color: #f5c66b; }
-  .user-app .sk { background: linear-gradient(90deg, #22262b 0%, #2d3238 50%, #22262b 100%); background-size: 200% 100%; }
-  .user-app .loading { background: rgba(0, 0, 0, .45); }
-  .user-app .toast { background: #3a3f45; }
-  .user-app .toast.ok { background: #04a847; }
-  .user-app .toast.error { background: #d93d42; }
-  .user-app .sheet { box-shadow: 0 -8px 30px rgba(0, 0, 0, .5); }
-  .user-app .sheet-backdrop { background: rgba(0, 0, 0, .6); }
-  .user-app .btn.danger { background: #d93d42; }  /* 白文字が読みやすい濃さの赤 */
-  /* QRコードは読み取りやすさのため、ダークモードでも白地のまま（周りに余白を残す） */
-  .user-app .qr-show { border-color: transparent; }
+/* ---------- ダークモード（html に theme-dark が付いたとき。付け外しは index.html と app.js の Theme） ---------- */
+.user-app { color-scheme: light; }
+html.user-app.theme-dark { color-scheme: dark; }
+html.user-app.theme-dark {
+  --green: #06C755;
+  --green-dark: #34d77a;
+  --green-soft: #133523;
+  --text: #e8eaed;
+  --muted: #9aa3ad;
+  --line: #2e3238;
+  --bg: #0f1113;
+  --card: #1b1e22;
+  --danger: #ff6369;
+}
+.theme-dark.user-app input[type="text"], .theme-dark.user-app input:not([type]), .theme-dark.user-app input[type="password"],
+.theme-dark.user-app select, .theme-dark.user-app textarea { background: #15181b; }
+.theme-dark.user-app .panel { box-shadow: none; }
+.theme-dark.user-app .member-card { box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
+.theme-dark.user-app .tabbar { background: rgba(27, 30, 34, .86); }
+.theme-dark.user-app .tabbar button { color: #6f7882; }
+.theme-dark.user-app .tabbar button.active { color: var(--green-dark); }
+.theme-dark.user-app .mock-banner { background: #33270d; color: #f5c66b; border-bottom-color: #4a3a14; }
+.theme-dark.user-app .stamp, .theme-dark.user-app .cp-mark { border-color: #3d434a; color: #5f6872; }
+.theme-dark.user-app .reward-box { background: #33270d; color: #f5c66b; }
+.theme-dark.user-app .complete { background: linear-gradient(135deg, #3a2a0a, #4a3510); }
+.theme-dark.user-app .complete h2 { color: #f5c66b; }
+.theme-dark.user-app .demo-box { background: #2a2410; border-color: #6b5a24; color: #e8cf7a; }
+.theme-dark.user-app .req { background: #3d1a1c; }
+.theme-dark.user-app .ticket.called { background: #3a2a0a; }
+.theme-dark.user-app .ticket.called .ticket-no b { color: #ffb648; }
+.theme-dark.user-app .ticket.called .ticket-status { color: #f5c66b; }
+.theme-dark.user-app .steps-bar li.current { color: #ffb648; }
+.theme-dark.user-app .steps-bar li.current i { background: #33270d; color: #ffb648; }
+.theme-dark.user-app .reserve-status.is-wait { background: #33270d; }
+.theme-dark.user-app .reserve-status.is-wait b { color: #f5c66b; }
+.theme-dark.user-app .sk { background: linear-gradient(90deg, #22262b 0%, #2d3238 50%, #22262b 100%); background-size: 200% 100%; }
+.theme-dark.user-app .loading { background: rgba(0, 0, 0, .45); }
+.theme-dark.user-app .toast { background: #3a3f45; }
+.theme-dark.user-app .toast.ok { background: #04a847; }
+.theme-dark.user-app .toast.error { background: #d93d42; }
+.theme-dark.user-app .sheet { box-shadow: 0 -8px 30px rgba(0, 0, 0, .5); }
+.theme-dark.user-app .sheet-backdrop { background: rgba(0, 0, 0, .6); }
+.theme-dark.user-app .btn.danger { background: #d93d42; }  /* 白文字が読みやすい濃さの赤 */
+/* QRコードは読み取りやすさのため、ダークモードでも白地のまま（周りに余白を残す） */
+.theme-dark.user-app .qr-show { border-color: transparent; }
+
+/* ---------- 画面の明るさの切り替え（会員証タブの下） ---------- */
+.theme-switch { margin-top: 20px; }
+.theme-switch h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.theme-switch .seg {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+  padding: 4px; border-radius: 12px; background: var(--card); border: 1px solid var(--line);
+}
+.theme-switch .seg button {
+  border: 0; border-radius: 9px; padding: 9px 0; background: transparent;
+  color: var(--muted); font-size: 14px; font-weight: 600; cursor: pointer;
+  transition: background-color .2s, color .2s;
+}
+.theme-switch .seg button[aria-pressed="true"] { background: var(--green-soft); color: var(--green-dark); }
+.theme-switch .seg button:active { transform: scale(.96); }
+/* 切り替えた瞬間だけ、色をなめらかに変える */
+html.theme-fade, html.theme-fade * { transition: background-color .3s, color .3s, border-color .3s !important; }
+@media (prefers-reduced-motion: reduce) {
+  html.theme-fade, html.theme-fade * { transition: none !important; }
 }
 
 @media print {
