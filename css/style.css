@@ -370,6 +370,149 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
 .qr-card p { font-size: 12px; margin: 10px 0 4px; }
 .qr-card small { color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
 
+/* =====================================================================
+   利用者画面（index.html の <html class="user-app">）だけに効く設定
+   Webページらしさを抑えて、アプリに近い見た目・操作感にする。管理画面には影響しません
+   ===================================================================== */
+
+/* ---------- タップ・長押し・拡大の挙動 ---------- */
+.user-app {
+  background: var(--bg);
+  -webkit-tap-highlight-color: transparent;   /* タップ時の灰色の四角（Android）を出さない */
+  touch-action: manipulation;                 /* ダブルタップでの拡大を止める（ピンチでの拡大は残す） */
+  overscroll-behavior: none;                  /* 画面を引っ張ったときのゴムのような伸びを止める */
+}
+.user-app body {
+  overscroll-behavior: none;
+  -webkit-user-select: none; user-select: none;  /* ボタンなどを長押ししても文字が選択されない */
+  -webkit-touch-callout: none;                   /* 長押しで「画像を保存」などのメニューを出さない */
+}
+/* 入力欄と、コピーしたい情報（会員番号・予約番号・自由回答）は選択できるようにする */
+.user-app input, .user-app textarea, .user-app select,
+.user-app .mc-no, .user-app .reserved b, .user-app .reserved span, .user-app .text-answers {
+  -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
+}
+.user-app button, .user-app a, .user-app label { cursor: pointer; }
+.user-app img { -webkit-user-drag: none; }
+/* マウスのない端末ではホバー時の色変化を出さない（タップ後に色が残るのを防ぐ） */
+@media (hover: none) {
+  .user-app .btn.primary:hover:not(:disabled) { background: var(--green); }
+}
+
+/* ---------- 押したときの手応え ---------- */
+.user-app .btn { transition: transform .12s ease, background-color .15s, opacity .15s; }
+.user-app .btn:active:not(:disabled) { transform: scale(.97); opacity: .88; }
+.user-app .survey-head, .user-app .choice, .user-app .slot { transition: background-color .15s, transform .12s ease; }
+.user-app .survey-head:active { background: var(--bg); }
+.user-app .choice:active, .user-app .slot:not(.full):active { transform: scale(.985); }
+.user-app .tabbar button { transition: color .15s; }
+.user-app .tabbar button svg { transition: transform .2s cubic-bezier(.3, 1.6, .5, 1); }
+.user-app .tabbar button:active svg { transform: scale(.86); }
+.user-app .tabbar button.active svg { transform: scale(1.08); }
+.user-app .tabbar button:focus { outline: none; }
+.user-app .tabbar button:focus-visible { outline: 2px solid var(--green); outline-offset: -4px; border-radius: 10px; }
+
+/* ---------- LINEアプリ内では自前のヘッダーを隠す（LINEのヘッダーにタイトルが出るため） ---------- */
+/* 読み込み中のバーだけを画面の一番上に細く表示する */
+.user-app.in-client .app-header {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 60;
+  height: 3px; padding: 0; border: 0; background: transparent; pointer-events: none;
+}
+.user-app.in-client .app-header > * { display: none; }
+.user-app.in-client .app-header.syncing::after { top: 0; bottom: auto; }
+.user-app.in-client main { padding-top: 12px; }
+
+/* ---------- 下のタブバー：半透明＋ぼかしでアプリ風に ---------- */
+.user-app .tabbar {
+  background: rgba(255, 255, 255, .86);
+  -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px);
+  border-top: .5px solid var(--line);
+}
+
+/* ---------- タブ切り替えのアニメーション ---------- */
+.user-app .tab-enter { animation: tab-in .26s cubic-bezier(.2, .8, .2, 1) both; }
+.user-app .tab-enter.from-left { animation-name: tab-in-left; }
+@keyframes tab-in { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
+@keyframes tab-in-left { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
+
+/* ---------- 下から出る確認シート（UI.sheet） ---------- */
+.sheet-lock, .sheet-lock body { overflow: hidden; }
+.sheet-wrap { position: fixed; inset: 0; z-index: 70; }
+.sheet-backdrop {
+  position: absolute; inset: 0; background: rgba(0, 0, 0, .4);
+  opacity: 0; transition: opacity .25s ease;
+}
+.sheet {
+  position: absolute; left: 0; right: 0; bottom: 0; margin: 0 auto; max-width: 560px;
+  background: var(--card); color: var(--text);
+  border-radius: 18px 18px 0 0; padding: 8px 20px calc(16px + env(safe-area-inset-bottom));
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, .18);
+  transform: translateY(105%); transition: transform .3s cubic-bezier(.2, .8, .2, 1);
+}
+.sheet-wrap.show .sheet-backdrop { opacity: 1; }
+.sheet-wrap.show .sheet { transform: none; }
+.sheet-grip { width: 36px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 14px; }
+.sheet h2 { margin: 0 0 6px; font-size: 17px; text-align: center; }
+.sheet p { margin: 0 0 6px; font-size: 14px; color: var(--muted); text-align: center; }
+.sheet-input { margin-top: 10px; }
+.sheet-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.sheet-actions .btn.block { margin-top: 0; }
+.sheet-actions .btn.ghost { border-color: transparent; background: var(--bg); }
+
+/* ---------- 動きを減らす設定の端末ではアニメーションを止める ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .user-app .tab-enter { animation: none; }
+  .sheet, .sheet-backdrop { transition: none; }
+  .user-app .tabbar button svg, .user-app .btn { transition: none; }
+}
+
+/* ---------- ダークモード（端末の設定に合わせる） ---------- */
+.user-app { color-scheme: light dark; }
+@media (prefers-color-scheme: dark) {
+  html.user-app {
+    --green: #06C755;
+    --green-dark: #34d77a;
+    --green-soft: #133523;
+    --text: #e8eaed;
+    --muted: #9aa3ad;
+    --line: #2e3238;
+    --bg: #0f1113;
+    --card: #1b1e22;
+    --danger: #ff6369;
+  }
+  .user-app input[type="text"], .user-app input:not([type]), .user-app input[type="password"],
+  .user-app select, .user-app textarea { background: #15181b; }
+  .user-app .panel { box-shadow: none; }
+  .user-app .member-card { box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
+  .user-app .tabbar { background: rgba(27, 30, 34, .86); }
+  .user-app .tabbar button { color: #6f7882; }
+  .user-app .tabbar button.active { color: var(--green-dark); }
+  .user-app .mock-banner { background: #33270d; color: #f5c66b; border-bottom-color: #4a3a14; }
+  .user-app .stamp, .user-app .cp-mark { border-color: #3d434a; color: #5f6872; }
+  .user-app .reward-box { background: #33270d; color: #f5c66b; }
+  .user-app .complete { background: linear-gradient(135deg, #3a2a0a, #4a3510); }
+  .user-app .complete h2 { color: #f5c66b; }
+  .user-app .demo-box { background: #2a2410; border-color: #6b5a24; color: #e8cf7a; }
+  .user-app .req { background: #3d1a1c; }
+  .user-app .ticket.called { background: #3a2a0a; }
+  .user-app .ticket.called .ticket-no b { color: #ffb648; }
+  .user-app .ticket.called .ticket-status { color: #f5c66b; }
+  .user-app .steps-bar li.current { color: #ffb648; }
+  .user-app .steps-bar li.current i { background: #33270d; color: #ffb648; }
+  .user-app .reserve-status.is-wait { background: #33270d; }
+  .user-app .reserve-status.is-wait b { color: #f5c66b; }
+  .user-app .sk { background: linear-gradient(90deg, #22262b 0%, #2d3238 50%, #22262b 100%); background-size: 200% 100%; }
+  .user-app .loading { background: rgba(0, 0, 0, .45); }
+  .user-app .toast { background: #3a3f45; }
+  .user-app .toast.ok { background: #04a847; }
+  .user-app .toast.error { background: #d93d42; }
+  .user-app .sheet { box-shadow: 0 -8px 30px rgba(0, 0, 0, .5); }
+  .user-app .sheet-backdrop { background: rgba(0, 0, 0, .6); }
+  .user-app .btn.danger { background: #d93d42; }  /* 白文字が読みやすい濃さの赤 */
+  /* QRコードは読み取りやすさのため、ダークモードでも白地のまま（周りに余白を残す） */
+  .user-app .qr-show { border-color: transparent; }
+}
+
 @media print {
   .app-header, .admin-tabs, .no-print, .mock-banner, .toast, .loading { display: none !important; }
   body { background: #fff; }
