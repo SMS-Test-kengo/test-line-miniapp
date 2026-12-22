@@ -326,6 +326,14 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
 .table td.no { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .table td.acts { text-align: right; white-space: nowrap; }
 .table td.acts .btn { margin-left: 4px; }
+/* 整理券一覧：プロフィール画像・名前・LINEユーザーID */
+.who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.who-text { min-width: 0; }
+.av { flex: none; width: 36px; height: 36px; border-radius: 50%; object-fit: cover; background: var(--line); }
+.av-fallback { display: grid; place-items: center; color: var(--muted); font-size: 15px; font-weight: 700; }
+.av-fallback[hidden] { display: none; }
+.table td small.uid { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px;
+  word-break: break-all; user-select: all; -webkit-user-select: all; }
 .status { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--bg); white-space: nowrap; }
 .st-called .status { background: #fff4d6; color: #92400e; }
 .st-waiting .status { background: var(--green-soft); color: var(--green-dark); }
