@@ -157,7 +157,11 @@
       else if (t.status === 'called') acts = btn('done', t.no, '完了', 'primary') + btn('call', t.no, '再呼出') + btn('skipped', t.no, '不在');
       else if (t.status === 'skipped') acts = btn('call', t.no, '呼ぶ') + btn('waiting', t.no, '待機に戻す');
       return '<tr class="st-' + t.status + '"><td class="no">' + t.no + '</td>' +
-        '<td>' + esc(t.displayName || '－') + '<small>' + esc(t.memberNo) + ' ／ ' + UI.formatTime(t.createdAt) + '発行</small></td>' +
+        '<td><div class="who">' + avatarHtml(t) +
+          '<div class="who-text">' + esc(t.displayName || '－') +
+            '<small>' + esc(t.memberNo) + ' ／ ' + UI.formatTime(t.createdAt) + '発行</small>' +
+            (t.userId ? '<small class="uid" title="LINEユーザーID">' + esc(t.userId) + '</small>' : '') +
+          '</div></div></td>' +
         '<td><span class="status">' + (STATUS_LABEL[t.status] || t.status) + '</span></td>' +
         '<td class="acts">' + acts + '</td></tr>';
     }).join('');
@@ -172,10 +176,27 @@
     $('#tickets-list').innerHTML =
       '<div class="panel"><div class="panel-head"><h2>本日の整理券（' + esc(d.date) + '）</h2>' +
         '<button class="btn small ghost" data-act="refresh">更新</button></div>' +
-        (rows ? '<div class="table-wrap"><table class="table"><thead><tr><th>番号</th><th>お名前</th><th>状態</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+        (rows ? '<div class="table-wrap"><table class="table"><thead><tr><th>番号</th><th>お名前・LINEユーザーID</th><th>状態</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>'
           : '<p class="muted">まだ整理券は発行されていません</p>') +
       '</div>';
   }
+
+  /** LINEのプロフィール画像。画像がない・読み込めないときは名前の頭文字を表示する */
+  function avatarHtml(t) {
+    var initial = esc((t.displayName || '？').trim().charAt(0) || '？');
+    var fallback = '<span class="av av-fallback" aria-hidden="true"' + (t.pictureUrl ? ' hidden' : '') + '>' + initial + '</span>';
+    if (!t.pictureUrl) return fallback;
+    // サーバー側で https のURLだけに絞っている（core.js の safePictureUrl）
+    return '<img class="av" src="' + esc(t.pictureUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' + fallback;
+  }
+  // 画像の読み込みに失敗したら（画像の削除・期限切れなど）頭文字に切り替える
+  document.addEventListener('error', function (ev) {
+    var img = ev.target;
+    if (img && img.tagName === 'IMG' && img.classList.contains('av')) {
+      img.hidden = true;
+      if (img.nextElementSibling) img.nextElementSibling.hidden = false;
+    }
+  }, true);
 
   function btn(act, no, label, kind) {
     return '<button class="btn small ' + (kind || 'ghost') + '" data-act="ticket" data-op="' + act + '" data-no="' + no + '">' + label + '</button>';

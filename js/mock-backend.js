@@ -85,6 +85,7 @@ function createMockBackend() {
           } else {
             c.userId = ctx.userId;
             c.displayName = ctx.displayName;
+            c.pictureUrl = ctx.pictureUrl;
           }
           var data = load();
           data.notified = 0;

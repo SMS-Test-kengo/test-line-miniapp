@@ -127,7 +127,7 @@
         var backend = await ensureMock();
         res = await backend.call(action, payload || {}, isAdmin
           ? { adminKey: this.adminKey }
-          : { userId: Auth.profile.userId, displayName: Auth.profile.displayName });
+          : { userId: Auth.profile.userId, displayName: Auth.profile.displayName, pictureUrl: Auth.profile.pictureUrl });
       } else {
         var body = { action: action, payload: payload || {} };
         if (isAdmin) body.adminKey = this.adminKey; else body.idToken = Auth.idToken;
