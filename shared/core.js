@@ -6,24 +6,41 @@
  * 値はすべて文字列で保存されるため、読み出し時に str() / num() で揃えます。
  */
 var CORE_TABLES = {
-  users: ['userId', 'memberNo', 'displayName', 'stamps', 'rewardsUsed', 'extId', 'createdAt'],
+  // pictureUrl（LINEのプロフィール画像のURL）は後から追加した列のため末尾に置く（既存のスプレッドシートの列がずれないように）
+  users: ['userId', 'memberNo', 'displayName', 'stamps', 'rewardsUsed', 'extId', 'createdAt', 'pictureUrl'],
   stamp_log: ['memberNo', 'kind', 'delta', 'at'],
   rally: ['userId', 'checkpointId', 'at'],
   answers: ['userId', 'surveyId', 'answers', 'at'],
-  tickets: ['date', 'no', 'userId', 'status', 'createdAt', 'calledAt'],
-  reservations: ['id', 'userId', 'slotId', 'people', 'status', 'createdAt'],
+  // token は受付用QRコードの中身（推測されにくい乱数）。status: waiting / called / done / skipped / cancelled
+  tickets: ['date', 'no', 'userId', 'status', 'createdAt', 'calledAt', 'token', 'doneAt'],
+  // status: reserved（予約完了・未受付） / checkedin（受付完了） / cancelled
+  reservations: ['id', 'userId', 'slotId', 'people', 'status', 'createdAt', 'token', 'checkedInAt'],
   ext_master: ['extId', 'key', 'name']
 };
 
 // データを書き換えない操作（GAS ではこれ以外の操作を排他ロック付きで実行します）
 var CORE_READONLY_ACTIONS = ['state', 'surveyResults', 'adminPing', 'adminTickets', 'adminMember',
-  'adminSurveyResults', 'adminReservations', 'adminRallyCodes'];
+  'adminSurveyResults', 'adminReservations', 'adminRallyCodes', 'adminExtMasterInfo', 'adminDataSummary'];
+
+// デバッグ用のデータ削除で選べる対象（表示名）
+var CORE_RESET_TARGETS = {
+  tickets: '整理券',
+  reservations: '来場予約',
+  rally: 'スタンプラリー',
+  answers: '投票・アンケートの回答',
+  stamps: 'スタンプ・特典',
+  extLinks: '外部ID連携',
+  users: '会員（全員）',
+  extMaster: '会員マスタ'
+};
+
+var EXT_MASTER_IMPORT_MAX = 2000;
 
 var EXT_LINK_MAX_FAILS = 5;
 var EXT_LINK_LOCK_SECONDS = 600;
 
 /**
- * @param env {db, settings, now(), today(), randomDigits(n), cache{get,put}, notify(userId,text), log(e)}
+ * @param env {db{rows,insert,update,remove}, settings, now(), today(), randomDigits(n), cache{get,put}, notify(userId,text), log(e)}
  */
 function createCore(env) {
   var S = env.settings;
@@ -49,6 +66,11 @@ function createCore(env) {
     if (!u) throw fail('会員情報が見つかりません。アプリを開き直してください。');
     return u;
   }
+  // 管理画面で <img> に入れるため、https のURLだけを受け付ける
+  function safePictureUrl(v) {
+    var s = str(v);
+    return /^https:\/\/[^\s"'<>]+$/.test(s) ? s : '';
+  }
   function ensureUser(ctx) {
     var u = findUser(ctx.userId);
     if (!u) {
@@ -56,11 +78,15 @@ function createCore(env) {
       do { memberNo = 'M' + env.randomDigits(8); } while (findUserByMemberNo(memberNo));
       db.insert('users', {
         userId: ctx.userId, memberNo: memberNo, displayName: ctx.displayName || '',
-        stamps: 0, rewardsUsed: 0, extId: '', createdAt: nowIso()
+        stamps: 0, rewardsUsed: 0, extId: '', createdAt: nowIso(), pictureUrl: safePictureUrl(ctx.pictureUrl)
       });
       u = findUser(ctx.userId);
-    } else if (ctx.displayName && str(u.displayName) !== ctx.displayName) {
-      db.update('users', u, { displayName: ctx.displayName });
+    } else {
+      // LINEで名前・プロフィール画像を変えたら、次に開いたときに保存内容も新しくする
+      var patch = {};
+      if (ctx.displayName && str(u.displayName) !== ctx.displayName) patch.displayName = ctx.displayName;
+      if (ctx.pictureUrl != null && str(u.pictureUrl) !== safePictureUrl(ctx.pictureUrl)) patch.pictureUrl = safePictureUrl(ctx.pictureUrl);
+      if (Object.keys(patch).length) db.update('users', u, patch);
     }
     return u;
   }
@@ -91,6 +117,33 @@ function createCore(env) {
     return { done: done, completed: total > 0 && count === total };
   }
 
+  function rallyRadius() { return num(S.rally.radiusMeters) || 100; }
+
+  /** 2点間の距離（メートル、球面上の大円距離） */
+  function distanceMeters(lat1, lng1, lat2, lng2) {
+    var R = 6371000, rad = Math.PI / 180;
+    var dLat = (lat2 - lat1) * rad, dLng = (lng2 - lng1) * rad;
+    var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+  }
+  function formatDistance(m) { return m >= 1000 ? (Math.round(m / 100) / 10) + 'km' : Math.round(m) + 'm'; }
+
+  /** スポットに座標が設定されていれば、送られてきた現在地が半径内かを確かめる（範囲外なら fail） */
+  function checkNearSpot(cp, p) {
+    if (cp.lat == null || cp.lng == null || cp.lat === '' || cp.lng === '') return; // 座標未設定のスポットは確認しない
+    var lat = Number(p.lat), lng = Number(p.lng);
+    if (p.lat == null || p.lng == null || !isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      throw fail('現在地を確認できませんでした。位置情報の利用を許可してから、もう一度QRコードを読み取ってください');
+    }
+    var d = distanceMeters(lat, lng, Number(cp.lat), Number(cp.lng));
+    var radius = rallyRadius();
+    if (d > radius) {
+      throw fail('「' + cp.name + '」から約' + formatDistance(d) + '離れています。スポットの近く（半径' +
+        formatDistance(radius) + '以内）でQRコードを読み取ってください');
+    }
+  }
+
   // ---------------- 整理券 ----------------
   function todayTickets() {
     var d = env.today();
@@ -110,19 +163,30 @@ function createCore(env) {
     if (mine && str(mine.status) === 'waiting') {
       ahead = waiting.filter(function (t) { return num(t.no) < num(mine.no); }).length;
     }
+    // 本日最後に受付済みになった自分の整理券（受付完了の表示用）
+    var done = list.filter(function (t) { return str(t.userId) === userId && str(t.status) === 'done'; });
+    var lastDone = done.length ? done[done.length - 1] : null;
     return {
       open: !!S.ticket.open,
-      mine: mine ? { no: num(mine.no), status: str(mine.status) } : null,
+      // 受付用QRコードは呼び出された後だけ渡す
+      mine: mine ? { no: num(mine.no), status: str(mine.status),
+        qr: str(mine.status) === 'called' && str(mine.token) ? 'TKT:' + str(mine.token) : '' } : null,
+      lastDone: lastDone ? { no: num(lastDone.no), doneAt: str(lastDone.doneAt) } : null,
       nowServing: nowServing(list),
       waitingCount: waiting.length,
       ahead: ahead
     };
   }
+  function newToken() { return env.randomDigits(16); }
   function findSlot(slotId) { return find(S.reservation.slots, function (s) { return s.id === slotId; }); }
 
   // ---------------- 予約 ----------------
+  // 定員にかぞえる予約（未受付・受付完了）
   function activeReservations() {
-    return db.rows('reservations').filter(function (r) { return str(r.status) === 'reserved'; });
+    return db.rows('reservations').filter(function (r) {
+      var s = str(r.status);
+      return s === 'reserved' || s === 'checkedin';
+    });
   }
   function slotsView() {
     var res = activeReservations();
@@ -140,7 +204,9 @@ function createCore(env) {
     var mine = null;
     if (r) {
       var slot = findSlot(str(r.slotId));
-      mine = { id: str(r.id), slotId: str(r.slotId), slotLabel: slot ? slot.label : str(r.slotId), people: num(r.people) };
+      mine = { id: str(r.id), slotId: str(r.slotId), slotLabel: slot ? slot.label : str(r.slotId), people: num(r.people),
+        status: str(r.status), checkedInAt: str(r.checkedInAt),
+        qr: str(r.status) === 'reserved' && str(r.token) ? 'RSV:' + str(r.token) : '' };
     }
     return { mine: mine, slots: slotsView() };
   }
@@ -200,7 +266,7 @@ function createCore(env) {
     return {
       appName: S.appName,
       stampCard: { goal: S.stampCard.goal, rewardName: S.stampCard.rewardName, rewardNote: S.stampCard.rewardNote },
-      rally: { title: S.rally.title, rewardName: S.rally.rewardName,
+      rally: { title: S.rally.title, rewardName: S.rally.rewardName, radiusMeters: rallyRadius(),
         checkpoints: S.rally.checkpoints.map(function (c) { return { id: c.id, name: c.name, hint: c.hint }; }) },
       surveys: S.surveys,
       ticket: { title: S.ticket.title },
@@ -239,6 +305,8 @@ function createCore(env) {
       var already = find(db.rows('rally'), function (r) {
         return str(r.userId) === ctx.userId && str(r.checkpointId) === cp.id;
       });
+      // スポットの近くにいるときだけスタンプを付ける（距離はサーバー側で判定する）
+      if (!already) checkNearSpot(cp, p);
       if (!already) db.insert('rally', { userId: ctx.userId, checkpointId: cp.id, at: nowIso() });
       var state = stateFor(u);
       var message = already ? '「' + cp.name + '」のスタンプは獲得済みです'
@@ -273,7 +341,8 @@ function createCore(env) {
       if (!S.ticket.open) throw fail('現在、整理券の発行を停止しています');
       if (ticketView(ctx.userId).mine) throw fail('すでに整理券を発行済みです');
       var no = todayTickets().reduce(function (m, t) { return Math.max(m, num(t.no)); }, 0) + 1;
-      db.insert('tickets', { date: env.today(), no: no, userId: ctx.userId, status: 'waiting', createdAt: nowIso(), calledAt: '' });
+      db.insert('tickets', { date: env.today(), no: no, userId: ctx.userId, status: 'waiting', createdAt: nowIso(), calledAt: '',
+        token: newToken(), doneAt: '' });
       return { state: stateFor(u), message: '整理券 ' + no + ' 番を発行しました' };
     },
 
@@ -295,7 +364,7 @@ function createCore(env) {
       var remaining = find(slotsView(), function (s) { return s.id === slot.id; }).remaining;
       if (remaining < people) throw fail('申し訳ありません。この枠の残りは' + remaining + '名分です');
       db.insert('reservations', { id: 'R' + env.randomDigits(10), userId: ctx.userId, slotId: slot.id,
-        people: people, status: 'reserved', createdAt: nowIso() });
+        people: people, status: 'reserved', createdAt: nowIso(), token: newToken(), checkedInAt: '' });
       return { state: stateFor(u), message: slot.label + ' で予約しました' };
     },
 
@@ -303,6 +372,7 @@ function createCore(env) {
       var u = requireUser(ctx);
       var r = find(activeReservations(), function (x) { return str(x.id) === str(p.id) && str(x.userId) === ctx.userId; });
       if (!r) throw fail('予約が見つかりません');
+      if (str(r.status) === 'checkedin') throw fail('受付が完了した予約はキャンセルできません');
       db.update('reservations', r, { status: 'cancelled' });
       return { state: stateFor(u), message: '予約をキャンセルしました' };
     },
@@ -350,7 +420,8 @@ function createCore(env) {
       tickets: list.map(function (t) {
         var u = users[str(t.userId)];
         return { no: num(t.no), status: str(t.status), displayName: u ? str(u.displayName) : '',
-          memberNo: u ? str(u.memberNo) : '', createdAt: str(t.createdAt), calledAt: str(t.calledAt) };
+          memberNo: u ? str(u.memberNo) : '', userId: str(t.userId), pictureUrl: u ? safePictureUrl(u.pictureUrl) : '',
+          createdAt: str(t.createdAt), calledAt: str(t.calledAt), doneAt: str(t.doneAt) };
       })
     };
   }
@@ -361,11 +432,25 @@ function createCore(env) {
   }
   function callTicket(t) {
     db.update('tickets', t, { status: 'called', calledAt: nowIso() });
-    env.notify(str(t.userId), String(S.ticket.callMessage).replace('{no}', num(t.no)));
+    var text = String(S.ticket.callMessage).replace('{no}', num(t.no));
+    text = S.ticket.appUrl ? text.replace('{url}', S.ticket.appUrl) : text.replace(/\n*[^\n]*\n?\{url\}/, '');
+    env.notify(str(t.userId), text.trim());
     var res = adminTicketList();
     res.message = num(t.no) + ' 番を呼び出しました';
     return res;
   }
+  function resetAllowed() { return !!(S.debug && S.debug.allowDataReset); }
+  function requireReset(p) {
+    if (!resetAllowed()) throw fail('データの削除は無効になっています（settings.js の debug.allowDataReset が false です）');
+    if (str(p.confirm) !== '削除') throw fail('確認のため「削除」と入力してください');
+  }
+  /** 条件に合う行をすべて削除し、件数を返す */
+  function removeAll(name, pred) {
+    var rows = db.rows(name).filter(pred || function () { return true; });
+    rows.forEach(function (r) { db.remove(name, r); });
+    return rows.length;
+  }
+
   function requireMember(memberNo) {
     var u = findUserByMemberNo(memberNo);
     if (!u) throw fail('会員番号 ' + str(memberNo) + ' が見つかりません');
@@ -389,7 +474,7 @@ function createCore(env) {
     adminSetTicketStatus: function (p) {
       var status = str(p.status);
       if (['done', 'skipped', 'waiting'].indexOf(status) < 0) throw fail('状態が正しくありません');
-      db.update('tickets', findTodayTicket(p.no), { status: status });
+      db.update('tickets', findTodayTicket(p.no), status === 'done' ? { status: status, doneAt: nowIso() } : { status: status });
       return adminTicketList();
     },
 
@@ -424,15 +509,164 @@ function createCore(env) {
           .map(function (r) {
             var u = users[str(r.userId)];
             return { id: str(r.id), people: num(r.people), displayName: u ? str(u.displayName) : '',
-              memberNo: u ? str(u.memberNo) : '', createdAt: str(r.createdAt) };
+              memberNo: u ? str(u.memberNo) : '', createdAt: str(r.createdAt),
+              status: str(r.status), checkedInAt: str(r.checkedInAt) };
           }) });
       }) };
     },
 
+    // 利用者の画面に表示された受付用QRコード（整理券・来場予約）を読み取って受付する
+    adminScan: function (p) {
+      var code = str(p.code);
+      var m = /^(TKT|RSV):([0-9A-Za-z]{6,40})$/.exec(code);
+      if (!m) {
+        if (/^M\d{8}$/.test(normalizeMemberNo(code))) throw fail('会員証のQRコードです。スタンプは「スタンプ」タブで付与してください');
+        throw fail('整理券・来場予約のQRコードではありません');
+      }
+      // 整理券の受付では整理券だけ、予約の受付では来場予約だけを受け付ける（p.kind を省略したときは両方）
+      var kind = str(p.kind);
+      if (kind === 'ticket' && m[1] === 'RSV') throw fail('来場予約のQRコードです。「予約」タブのQR受付で読み取ってください');
+      if (kind === 'reservation' && m[1] === 'TKT') throw fail('整理券のQRコードです。「整理券」タブのQR受付で読み取ってください');
+      var users = userMap();
+      if (m[1] === 'TKT') {
+        var t = find(db.rows('tickets'), function (x) { return str(x.token) === m[2]; });
+        if (!t) throw fail('整理券が見つかりません');
+        if (str(t.date) !== env.today()) throw fail('本日の整理券ではありません（' + str(t.date) + ' 発行）');
+        var tu = users[str(t.userId)];
+        var tName = tu ? str(tu.displayName) : '';
+        var no = num(t.no);
+        switch (str(t.status)) {
+          case 'called':
+            db.update('tickets', t, { status: 'done', doneAt: nowIso() });
+            return { kind: 'ticket', result: 'ok', title: '整理券 ' + no + ' 番を受付しました', name: tName };
+          case 'done':
+            return { kind: 'ticket', result: 'already', title: '整理券 ' + no + ' 番はすでに受付済みです', name: tName, at: str(t.doneAt) };
+          case 'waiting':
+            throw fail('整理券 ' + no + ' 番はまだ呼び出し前です。呼び出してから受付してください');
+          case 'skipped':
+            throw fail('整理券 ' + no + ' 番は不在扱いです。呼び出し一覧で「呼ぶ」を押してから受付してください');
+          default:
+            throw fail('整理券 ' + no + ' 番はキャンセルされています');
+        }
+      }
+      var r = find(db.rows('reservations'), function (x) { return str(x.token) === m[2]; });
+      if (!r) throw fail('来場予約が見つかりません');
+      var slot = findSlot(str(r.slotId));
+      var ru = users[str(r.userId)];
+      var info = { kind: 'reservation', name: ru ? str(ru.displayName) : '', slotLabel: slot ? slot.label : str(r.slotId),
+        people: num(r.people), id: str(r.id) };
+      if (str(r.status) === 'reserved') {
+        db.update('reservations', r, { status: 'checkedin', checkedInAt: nowIso() });
+        return Object.assign(info, { result: 'ok', title: '来場予約を受付しました' });
+      }
+      if (str(r.status) === 'checkedin') {
+        return Object.assign(info, { result: 'already', title: 'この来場予約はすでに受付済みです', at: str(r.checkedInAt) });
+      }
+      throw fail('キャンセルされた来場予約です');
+    },
+
+    // ---------- デバッグ用のデータ削除 ----------
+    adminDataSummary: function () {
+      var users = db.rows('users');
+      var count = function (name) { return db.rows(name).length; };
+      return {
+        allowReset: resetAllowed(),
+        counts: {
+          tickets: count('tickets'),
+          reservations: count('reservations'),
+          rally: count('rally'),
+          answers: count('answers'),
+          stamps: users.filter(function (u) { return num(u.stamps) || num(u.rewardsUsed); }).length + count('stamp_log'),
+          extLinks: users.filter(function (u) { return str(u.extId); }).length,
+          users: users.length,
+          extMaster: count('ext_master')
+        },
+        labels: CORE_RESET_TARGETS
+      };
+    },
+
+    adminResetData: function (p) {
+      requireReset(p);
+      var targets = (Array.isArray(p.targets) ? p.targets : []).filter(function (t) {
+        return Object.prototype.hasOwnProperty.call(CORE_RESET_TARGETS, t);
+      });
+      if (!targets.length) throw fail('削除するデータを選んでください');
+      var has = function (t) { return targets.indexOf(t) >= 0; };
+      var allUsers = has('users');
+      var done = {};
+      // 会員を消すときは、その人たちにひもづくデータも残さず消す
+      if (allUsers || has('tickets')) done.tickets = removeAll('tickets');
+      if (allUsers || has('reservations')) done.reservations = removeAll('reservations');
+      if (allUsers || has('rally')) done.rally = removeAll('rally');
+      if (allUsers || has('answers')) done.answers = removeAll('answers');
+      if (allUsers) {
+        removeAll('stamp_log');
+        done.users = removeAll('users');
+      } else {
+        if (has('stamps')) {
+          var n = 0;
+          db.rows('users').forEach(function (u) {
+            if (num(u.stamps) || num(u.rewardsUsed)) { db.update('users', u, { stamps: 0, rewardsUsed: 0 }); n++; }
+          });
+          done.stamps = n + removeAll('stamp_log');
+        }
+        if (has('extLinks')) {
+          var m = 0;
+          db.rows('users').forEach(function (u) { if (str(u.extId)) { db.update('users', u, { extId: '' }); m++; } });
+          done.extLinks = m;
+        }
+      }
+      if (has('extMaster')) done.extMaster = removeAll('ext_master');
+      var summary = Object.keys(done).map(function (k) { return CORE_RESET_TARGETS[k] + ' ' + done[k] + '件'; }).join('、');
+      return { deleted: done, message: '削除しました（' + summary + '）' };
+    },
+
+    // 1人分のデータをまとめて削除する（次にミニアプリを開くと新しい会員として登録される）
+    adminResetMember: function (p) {
+      requireReset(p);
+      var u = requireMember(p.memberNo);
+      var uid = str(u.userId), no = str(u.memberNo), name = str(u.displayName);
+      var mine = function (r) { return str(r.userId) === uid; };
+      var n = removeAll('tickets', mine) + removeAll('reservations', mine) + removeAll('rally', mine) +
+        removeAll('answers', mine) + removeAll('stamp_log', function (r) { return str(r.memberNo) === no; });
+      db.remove('users', u);
+      return { message: (name || no) + ' さんのデータを削除しました（会員情報と関連データ ' + n + ' 件）' };
+    },
+
+    adminExtMasterInfo: function () {
+      return { count: db.rows('ext_master').filter(function (r) { return str(r.extId); }).length };
+    },
+
+    // 外部ID連携用の会員マスタを登録（同じ extId は上書き）
+    adminExtMasterImport: function (p) {
+      var rows = Array.isArray(p.rows) ? p.rows : [];
+      if (!rows.length) throw fail('登録するデータがありません');
+      if (rows.length > EXT_MASTER_IMPORT_MAX) throw fail('一度に登録できるのは' + EXT_MASTER_IMPORT_MAX + '件までです');
+      var master = db.rows('ext_master');
+      var inserted = 0, updated = 0;
+      rows.forEach(function (r, i) {
+        var extId = str(r && r.extId), key = str(r && r.key), name = str(r && r.name).slice(0, 100);
+        if (!extId || !key) throw fail((i + 1) + '行目：会員番号と確認キーは必須です');
+        if (extId.length > 40 || key.length > 40) throw fail((i + 1) + '行目：会員番号・確認キーは40文字以内にしてください');
+        var existing = find(master, function (m) { return str(m.extId) === extId; });
+        if (existing) {
+          db.update('ext_master', existing, { key: key, name: name });
+          updated++;
+        } else {
+          db.insert('ext_master', { extId: extId, key: key, name: name });
+          inserted++;
+        }
+      });
+      return { count: master.length, message: '新規 ' + inserted + ' 件・更新 ' + updated + ' 件を登録しました' };
+    },
+
     adminRallyCodes: function () {
       var completed = db.rows('users').filter(function (u) { return rallyView(str(u.userId)).completed; }).length;
-      return { rewardName: S.rally.rewardName, completedCount: completed,
-        checkpoints: S.rally.checkpoints.map(function (c) { return { id: c.id, name: c.name, hint: c.hint, code: c.code }; }) };
+      return { rewardName: S.rally.rewardName, completedCount: completed, radiusMeters: rallyRadius(),
+        checkpoints: S.rally.checkpoints.map(function (c) {
+          return { id: c.id, name: c.name, hint: c.hint, code: c.code,
+            lat: c.lat == null ? null : Number(c.lat), lng: c.lng == null ? null : Number(c.lng) };
+        }) };
     }
   };
 
@@ -445,6 +679,7 @@ function createCore(env) {
       if (!Object.prototype.hasOwnProperty.call(table, action)) throw fail('不明な操作です: ' + action);
       return { ok: true, data: table[action](payload, ctx) };
     } catch (e) {
+      if (e && e.rethrow) throw e; // 保存先からの制御用エラー（GAS のロック取り直し）
       if (e && e.isUserError) return { ok: false, error: e.message };
       if (env.log) env.log(e);
       return { ok: false, error: 'サーバーでエラーが発生しました。時間をおいてお試しください' };
